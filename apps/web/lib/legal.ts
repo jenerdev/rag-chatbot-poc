@@ -49,6 +49,8 @@ export interface TenantLegalFacts {
   bookings: boolean;
   /** does this tenant's chat take spoken questions (D-134)? Absent: no. */
   voice?: boolean;
+  /** D-181: the tenant emails its guests (the guest_email feature, with bookings) */
+  guestEmail?: boolean;
 }
 
 /** "365 days (about 1 year)": the number as stored, and a rounder reading of it (half years from a year up, else months). */
@@ -116,6 +118,9 @@ export function tenantPrivacy(f: TenantLegalFacts): LegalDocument {
         `${f.businessName}'s own staff, each seeing only what their role needs.`,
         `${PLATFORM.operator}, which runs the website, as ${f.businessName}'s processor.`,
         `OpenAI, which processes the text of your chat messages to write the assistant's answers${f.voice ? ', turns what you say into text and reads the answers aloud' : ''}. Do not type or say passwords, card numbers or other sensitive information in the chat.`,
+        ...(f.bookings && f.guestEmail
+          ? ['Booking emails are sent through our email provider (currently Google), which receives your name, email address and booking details to deliver them.']
+          : []),
         'The companies that host the website\'s database and files, under their own security obligations.',
         'Nobody else, unless the law requires it.',
       ],

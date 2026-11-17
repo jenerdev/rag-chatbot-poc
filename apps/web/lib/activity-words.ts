@@ -137,6 +137,7 @@ const COLUMN_WORDS: Readonly<Record<string, string>> = {
   dpa_signed_on: 'DPA signed on',
   privacy_contact_name: 'privacy contact',
   privacy_contact_email: 'privacy contact email',
+  guest_contact_email: 'guest contact email',
   policy_version: 'policy version',
   chat_retention_days: 'chat retention (days)',
   guest_retention_days: 'guest retention (days)',

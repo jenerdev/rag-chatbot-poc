@@ -5,6 +5,7 @@ import { requireApplication } from '@/lib/applications';
 import { parseMoneyInput } from '@/lib/money';
 import { badRequest, parseId } from '@/lib/route';
 import { firstError, reviewPaymentSchema } from '@/lib/schemas';
+import { mailAfter } from '@/lib/notify';
 import { withTenantRoute } from '@/lib/tenant';
 
 export const runtime = 'nodejs';
@@ -39,5 +40,6 @@ export const PATCH = withTenantRoute<{ id: string }>(async (request, { tenant, p
     confirm: confirm ?? false,
   });
   if (!result) return NextResponse.json({ error: 'No such payment.' }, { status: 404 });
+  mailAfter(tenant, request);
   return NextResponse.json(result);
 });

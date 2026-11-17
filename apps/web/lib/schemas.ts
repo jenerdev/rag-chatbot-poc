@@ -571,6 +571,8 @@ export const updateTenantSchema = z
     fallbackMessages: fallbackMessagesSchema.optional(),
     suggestedQuestions: suggestedQuestionsSchema.optional(),
     welcomeText: welcomeTextSchema.optional(),
+    // D-181: where guests' replies to booking emails go. A plain address only: it becomes a Reply-To header.
+    guestContactEmail: z.string().trim().email('The guest contact is an email address').max(254).nullable().optional(),
     // D-129–D-131, the Legal tab. The shapes are checked again by Postgres.
     privacyContactName: z.string().trim().min(1, 'The contact name is empty').max(100, 'The contact name is at most 100 characters').nullable().optional(),
     privacyContactEmail: z.string().trim().email('The privacy contact is an email address').max(254).nullable().optional(),

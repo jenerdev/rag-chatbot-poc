@@ -149,6 +149,8 @@ interface ProfileFields {
   avatarUrl: string;
   /** D-139: the welcome card's line; '' = the default words. */
   welcomeText: string;
+  /** D-181: where guests' replies to booking emails go; '' = none (the email says not to reply). */
+  guestContactEmail: string;
   theme: Theme;
   fallbacks: Record<Languages, string>;
   suggestions: string[];
@@ -162,6 +164,7 @@ function profileFieldsOf(tenant: TenantDetail): ProfileFields {
     bannerUrl: tenant.bannerUrl ?? '',
     avatarUrl: tenant.assistantAvatarUrl ?? '',
     welcomeText: tenant.welcomeText ?? '',
+    guestContactEmail: tenant.guestContactEmail ?? '',
     theme: themeOf(tenant.theme),
     fallbacks: fallbacksOf(tenant.fallbackMessages),
     suggestions: suggestionsOf(tenant.suggestedQuestions),
@@ -182,6 +185,7 @@ function profileBodyOf(f: ProfileFields) {
     bannerUrl: f.bannerUrl.trim() || null,
     assistantAvatarUrl: f.avatarUrl.trim() || null,
     welcomeText: f.welcomeText.trim() || null,
+    guestContactEmail: f.guestContactEmail.trim() || null,
     theme,
     fallbackMessages: Object.keys(fb).length ? fb : null,
     suggestedQuestions: questions.length ? questions : null,
@@ -220,6 +224,7 @@ export function TenantForm({
   const [bannerUrl, setBannerUrl] = useState(tenant?.bannerUrl ?? '');
   const [avatarUrl, setAvatarUrl] = useState(tenant?.assistantAvatarUrl ?? '');
   const [welcomeText, setWelcomeText] = useState(tenant?.welcomeText ?? '');
+  const [guestContactEmail, setGuestContactEmail] = useState(tenant?.guestContactEmail ?? '');
   const [theme, setTheme] = useState<Theme>(themeOf(tenant?.theme));
   const [fallbacks, setFallbacks] = useState(fallbacksOf(tenant?.fallbackMessages));
   const [suggestions, setSuggestions] = useState<string[]>(suggestionsOf(tenant?.suggestedQuestions));
@@ -230,7 +235,7 @@ export function TenantForm({
   const preview = useMemo(() => themeVars(theme), [theme]);
   const contrast = useMemo(() => contrastProblems(theme), [theme]);
   const { ask, dialog } = useConfirmDialog();
-  const profileFields: ProfileFields = { businessName, assistantName, logoUrl, bannerUrl, avatarUrl, welcomeText, theme, fallbacks, suggestions };
+  const profileFields: ProfileFields = { businessName, assistantName, logoUrl, bannerUrl, avatarUrl, welcomeText, guestContactEmail, theme, fallbacks, suggestions };
 
   /** One request; the tenant the route hands back becomes the form's tenant. */
   async function send(method: string, path: string, body: object | undefined, done: string) {
@@ -321,6 +326,7 @@ export function TenantForm({
     setBannerUrl(saved.bannerUrl);
     setAvatarUrl(saved.avatarUrl);
     setWelcomeText(saved.welcomeText);
+    setGuestContactEmail(saved.guestContactEmail);
     setTheme(saved.theme);
     setFallbacks(saved.fallbacks);
     setSuggestions(saved.suggestions);
@@ -370,6 +376,19 @@ export function TenantForm({
               Under &ldquo;Hi, I&rsquo;m {assistantName.trim() || 'the assistant'}&rdquo; on a new chat, saying what to ask. Empty uses the words shown. At most{' '}
               {MAX_WELCOME_TEXT_LENGTH} characters.
             </p>
+          </div>
+          {/* D-181: a guest who replies to a booking email reaches the business, not the platform's mail account. */}
+          <div className="field">
+            <label htmlFor="tenant-guest-contact">Guest contact email</label>
+            <input
+              id="tenant-guest-contact"
+              type="email"
+              maxLength={254}
+              value={guestContactEmail}
+              onChange={(e) => setGuestContactEmail(e.target.value)}
+              autoComplete="off"
+            />
+            <p className="hint">Guests&rsquo; replies to booking emails go here. Empty: the emails ask guests not to reply.</p>
           </div>
           {/* The assistant's own picture (D-124): beside every reply, and on the chat's welcome. */}
           <div className="field-row">

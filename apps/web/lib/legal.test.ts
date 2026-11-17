@@ -53,3 +53,11 @@ describe('the privacy text and voice', () => {
   });
 });
 
+
+// D-181: the email provider is named only where the tenant sends guest emails.
+describe('the privacy text and guest emails', () => {
+  it('names the email provider only with guest emails on', () => {
+    expect(text(tenantPrivacy({ ...VILLA, guestEmail: true }))).toMatch(/Booking emails are sent through our email provider \(currently Google\)/);
+    expect(text(tenantPrivacy(VILLA))).not.toMatch(/email provider/);
+  });
+});

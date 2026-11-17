@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { requireApplication } from '@/lib/applications';
 import { badRequest, parseId } from '@/lib/route';
 import { bookingActionSchema, firstError } from '@/lib/schemas';
+import { mailAfter } from '@/lib/notify';
 import { withTenantRoute } from '@/lib/tenant';
 
 export const runtime = 'nodejs';
@@ -25,6 +26,7 @@ export const DELETE = withTenantRoute<{ id: string }>(async (request, { tenant, 
   // booking ids.
   const cancelled = await cancelBooking(tenant, id);
   if (!cancelled) return NextResponse.json({ error: `No booking with id ${id}` }, { status: 404 });
+  mailAfter(tenant, request);
   return NextResponse.json({ cancelled: true });
 });
 
@@ -47,5 +49,6 @@ export const PATCH = withTenantRoute<{ id: string }>(async (request, { tenant, p
   const done =
     parsed.data.action === 'confirm' ? await confirmBooking(tenant, id, parsed.data.note) : await cancelBooking(tenant, id, parsed.data.note);
   if (!done) return NextResponse.json({ error: `No booking with id ${id}` }, { status: 404 });
+  mailAfter(tenant, request);
   return NextResponse.json({ status: parsed.data.action === 'confirm' ? 'confirmed' : 'cancelled' });
 });

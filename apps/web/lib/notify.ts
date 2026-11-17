@@ -1,7 +1,8 @@
 import 'server-only';
 import { after } from 'next/server';
-import { drainNotifications, type BookingTenant } from '@rag/bookings';
+import { drainGuestMail, drainNotifications, type BookingTenant } from '@rag/bookings';
 import { notifierClient } from '@rag/db';
+import { appOrigin } from './app-origin';
 
 /**
  * Drain this tenant's notification outbox AFTER the response is sent
@@ -24,6 +25,29 @@ export function notifyAfter(tenant: BookingTenant): void {
       await drainNotifications({ ...tenant, db: notifierClient(tenant.id) });
     } catch (error) {
       console.error(`[notify] ${tenant.slug}: the drain failed, the next poll retries: ${(error as Error).message}`);
+    }
+  });
+}
+
+/**
+ * Send this tenant's guest emails AFTER the response (plan/guest-email.md,
+ * D-181), the same way: the event, and so the outbox row, is committed
+ * already, so a mail server that is slow or down never delays or fails the
+ * request. Called by every route whose write can make a guest email (a web
+ * or staff request, a staff decision, a payment review, a change decision)
+ * and by the attention poll, which sweeps what a failed drain left and the
+ * expiries a staff list's sweep wrote.
+ *
+ * The Manage booking link's origin is configuration (APP_URL, D-169), never
+ * the request's Host. On the notifier token: mail_claim() returns
+ * addresses, and accepts no other.
+ */
+export function mailAfter(tenant: BookingTenant, request: Request): void {
+  after(async () => {
+    try {
+      await drainGuestMail({ ...tenant, db: notifierClient(tenant.id) }, appOrigin(process.env, request.url));
+    } catch (error) {
+      console.error(`[mail] ${tenant.slug}: the drain failed, the next poll retries: ${(error as Error).message}`);
     }
   });
 }

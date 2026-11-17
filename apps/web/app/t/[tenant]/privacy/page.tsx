@@ -33,6 +33,7 @@ export default async function TenantPrivacyPage({ params }: { params: Promise<{ 
     proofRetentionDays: PROOF_RETENTION_DAYS,
     bookings: nav.bookings,
     voice: nav.flags.voice,
+    guestEmail: nav.flags.guest_email,
   });
   return (
     <>

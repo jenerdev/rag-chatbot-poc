@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { requireApplication } from '@/lib/applications';
 import { badRequest, parseId } from '@/lib/route';
 import { decideChangeSchema, firstError } from '@/lib/schemas';
+import { mailAfter } from '@/lib/notify';
 import { withTenantRoute } from '@/lib/tenant';
 
 export const runtime = 'nodejs';
@@ -24,5 +25,6 @@ export const PATCH = withTenantRoute<{ id: string }>(async (request, { tenant, p
   if (!parsed.success) return badRequest(firstError(parsed.error));
   const result = await decideChange(tenant, id, parsed.data.action, parsed.data.note ?? null);
   if (!result) return NextResponse.json({ error: 'No such request.' }, { status: 404 });
+  mailAfter(tenant, request);
   return NextResponse.json(result);
 });

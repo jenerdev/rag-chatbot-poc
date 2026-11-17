@@ -81,7 +81,7 @@ export function fromPostgrest(error: { code?: string; message: string }, what: s
 }
 
 /** The tenants columns a platform read selects. EXPLICIT, never `*` (CLAUDE.md § Conventions). */
-const TENANT_COLUMNS = 'id, slug, business_name, assistant_name, logo_url, banner_url, assistant_avatar_url, theme, fallback_messages, suggested_questions, welcome_text, archived_at, created_at, privacy_contact_name, privacy_contact_email, dpa_signed_on, policy_version, chat_retention_days, guest_retention_days, audit_retention_days';
+const TENANT_COLUMNS = 'id, slug, business_name, assistant_name, logo_url, banner_url, assistant_avatar_url, theme, fallback_messages, suggested_questions, welcome_text, guest_contact_email, archived_at, created_at, privacy_contact_name, privacy_contact_email, dpa_signed_on, policy_version, chat_retention_days, guest_retention_days, audit_retention_days';
 
 /** One row of the platform's tenant list. */
 export interface TenantSummary {
@@ -99,6 +99,8 @@ export interface TenantSummary {
   suggestedQuestions: Json | null;
   /** D-139: the welcome card's line under the assistant's name, or null for the default words. */
   welcomeText: string | null;
+  /** D-181: where guests' replies to booking emails go, or null (the email says not to reply). */
+  guestContactEmail: string | null;
   /** ISO timestamp, or null while live. An archived tenant is a 404 everywhere but here. */
   archivedAt: string | null;
   createdAt: string;
@@ -140,6 +142,7 @@ type TenantRow = {
   fallback_messages: Json | null;
   suggested_questions: Json | null;
   welcome_text: string | null;
+  guest_contact_email: string | null;
   archived_at: string | null;
   created_at: string;
   privacy_contact_name: string | null;
@@ -166,6 +169,7 @@ function summary(row: TenantRow, applications: ApplicationKey[], members: number
     fallbackMessages: row.fallback_messages,
     suggestedQuestions: row.suggested_questions,
     welcomeText: row.welcome_text,
+    guestContactEmail: row.guest_contact_email,
     archivedAt: row.archived_at,
     createdAt: row.created_at,
     legal: {
@@ -265,6 +269,8 @@ export interface TenantPatch {
   suggestedQuestions?: Json | null;
   /** D-139: null = the default welcome line */
   welcomeText?: string | null;
+  /** D-181: null = no Reply-To */
+  guestContactEmail?: string | null;
   /** D-129–D-131: the Legal tab's fields; each is Postgres's to check (tenants_privacy_contact, _policy_version, _retention) */
   privacyContactName?: string | null;
   privacyContactEmail?: string | null;
@@ -287,6 +293,7 @@ export async function updateTenant(platform: PlatformContext, tenantId: number, 
   if (patch.fallbackMessages !== undefined) row.fallback_messages = patch.fallbackMessages;
   if (patch.suggestedQuestions !== undefined) row.suggested_questions = patch.suggestedQuestions;
   if (patch.welcomeText !== undefined) row.welcome_text = patch.welcomeText;
+  if (patch.guestContactEmail !== undefined) row.guest_contact_email = patch.guestContactEmail;
   if (patch.privacyContactName !== undefined) row.privacy_contact_name = patch.privacyContactName;
   if (patch.privacyContactEmail !== undefined) row.privacy_contact_email = patch.privacyContactEmail;
   if (patch.dpaSignedOn !== undefined) row.dpa_signed_on = patch.dpaSignedOn;

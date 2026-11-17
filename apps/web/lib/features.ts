@@ -22,6 +22,7 @@ export const FEATURES = [
   { key: 'suggested_questions', label: 'Suggested questions', group: 'Guest pages', about: 'Question buttons on a new chat. The questions themselves are set on the Profile tab.' },
   { key: 'booking_page', label: 'Online booking page', group: 'Guest pages', needs: 'bookings', about: 'Guests send a booking request on /book, and the chat offers "Book your stay". Off, staff still book by hand.' },
   { key: 'manage_booking', label: 'Manage booking', group: 'Guest pages', needs: 'bookings', about: 'Guests look up their booking, send a proof of payment, and ask to move or cancel it.' },
+  { key: 'guest_email', label: 'Guest emails', group: 'Guest pages', needs: 'bookings', defaultOn: false, about: 'Guests get an email when their request is received, decided, paid or changed. Sent from the platform mail account; replies go to the Guest contact email. Off until switched on.' },
   { key: 'voice', label: 'Voice', group: 'Guest pages', defaultOn: false, about: 'Guests speak their question and hear the answer. Voice goes to OpenAI and adds to the bill. Off until switched on.' },
 ] as const;
 

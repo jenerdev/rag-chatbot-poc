@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requestBooking } from '@rag/bookings';
 import { requireApplication } from '@/lib/applications';
-import { notifyAfter } from '@/lib/notify';
+import { mailAfter, notifyAfter } from '@/lib/notify';
 import { allow, clientIp } from '@/lib/rate-limit';
 import { badRequest } from '@/lib/route';
 import { bookRequestSchema, firstError } from '@/lib/schemas';
@@ -42,6 +42,7 @@ export const POST = withTenantRoute(async (request, { tenant }) => {
 
   const made = await requestBooking(tenant, input);
   // Staff hear of it (plan/notifications.md): after the response, never before.
+  mailAfter(tenant, request);
   notifyAfter(tenant);
   return NextResponse.json(made, { status: 201 });
 });

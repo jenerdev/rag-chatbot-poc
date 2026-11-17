@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { requireApplication } from '@/lib/applications';
 import { badRequest } from '@/lib/route';
 import { firstError, staffStaySchema } from '@/lib/schemas';
+import { mailAfter } from '@/lib/notify';
 import { withTenantRoute } from '@/lib/tenant';
 
 export const runtime = 'nodejs';
@@ -53,5 +54,7 @@ export const POST = withTenantRoute(async (request, { tenant }) => {
   const parsed = staffStaySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest(firstError(parsed.error));
 
-  return NextResponse.json(await createStaffStay(tenant, parsed.data), { status: 201 });
+  const made = await createStaffStay(tenant, parsed.data);
+  mailAfter(tenant, request);
+  return NextResponse.json(made, { status: 201 });
 });

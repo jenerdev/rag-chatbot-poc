@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { requireApplication } from '@/lib/applications';
 import { badRequest } from '@/lib/route';
 import { decideRequestSchema, firstError } from '@/lib/schemas';
+import { mailAfter } from '@/lib/notify';
 import { withTenantRoute } from '@/lib/tenant';
 
 export const runtime = 'nodejs';
@@ -35,5 +36,6 @@ export const PATCH = withTenantRoute<{ groupId: string }>(async (request, { tena
         ? await cancelStay(tenant, params.groupId, note)
         : await declineRequest(tenant, params.groupId, note);
   if (!done) return NextResponse.json({ error: 'No such request' }, { status: 404 });
+  mailAfter(tenant, request);
   return NextResponse.json({ status: parsed.data.action === 'confirm' ? 'confirmed' : 'cancelled' });
 });

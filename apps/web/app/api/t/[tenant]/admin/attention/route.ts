@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { NOTIFICATION_POLL_ITEMS, notificationFeed } from '@rag/bookings';
 import { requireAdmin } from '@/lib/admin-auth';
 import { hasApplication } from '@/lib/applications';
-import { notifyAfter } from '@/lib/notify';
+import { mailAfter, notifyAfter } from '@/lib/notify';
 import { featureOn } from '@/lib/feature-flags';
 import { withTenantRoute } from '@/lib/tenant';
 
@@ -20,9 +20,12 @@ export const dynamic = 'force-dynamic';
  */
 export const GET = withTenantRoute(async (request, { tenant }) => {
   tenant = await requireAdmin(request, tenant, 'dashboard:read');
-  const bookings = (await hasApplication(tenant, 'bookings')) && (await featureOn(tenant, 'notifications'));
+  const hasBookings = await hasApplication(tenant, 'bookings');
+  const bookings = hasBookings && (await featureOn(tenant, 'notifications'));
   const feed = bookings ? await notificationFeed(tenant, NOTIFICATION_POLL_ITEMS) : { unread: 0, items: [] };
   // The sweep (§ 7 q5): whatever a guest's drain left, a staff tab sends.
   if (bookings) notifyAfter(tenant);
+  // D-181: and the guest emails, whatever the notifications switch says.
+  if (hasBookings) mailAfter(tenant, request);
   return NextResponse.json({ unread: feed.unread, latest: feed.items }, { headers: { 'Cache-Control': 'no-store' } });
 });
