@@ -71,6 +71,8 @@ export interface Database {
           /** schema-legal.sql (D-129): the Data Protection Officer, named on the privacy page */
           privacy_contact_name: string | null;
           privacy_contact_email: string | null;
+          /** schema-guest-email.sql (D-181): where a guest's reply to a booking email goes; null = "do not reply" */
+          guest_contact_email: string | null;
           /** D-130: the data processing agreement's date; none = bookings cannot be switched on */
           dpa_signed_on: string | null;
           /** D-129: the version a guest agrees to; a booking must name the current one */
@@ -101,6 +103,7 @@ export interface Database {
           assistant_avatar_url?: string | null;
           privacy_contact_name?: string | null;
           privacy_contact_email?: string | null;
+          guest_contact_email?: string | null;
           dpa_signed_on?: string | null;
           policy_version?: string;
           chat_retention_days?: number;
@@ -123,6 +126,7 @@ export interface Database {
           assistant_avatar_url?: string | null;
           privacy_contact_name?: string | null;
           privacy_contact_email?: string | null;
+          guest_contact_email?: string | null;
           dpa_signed_on?: string | null;
           policy_version?: string;
           chat_retention_days?: number;
@@ -1098,6 +1102,30 @@ export interface Database {
       };
       /** schema-notifications.sql (D-116): what each push service said, per subscription */
       notify_done: {
+        Args: { p_results: Json };
+        Returns: undefined;
+      };
+      /** schema-guest-email.sql (D-181): the mail drain's read, the notifier token only; claims this tenant's unsent rows with the address read now */
+      mail_claim: {
+        Args: { p_tenant_id: number };
+        Returns: {
+          outbox_id: number;
+          kind: string;
+          reference: string;
+          guest_email: string;
+          guest_name: string | null;
+          first_night: string | null;
+          nights: number | null;
+          amount_due: number | null;
+          pay_by: string | null;
+          note: string | null;
+          business_name: string;
+          reply_to: string | null;
+          timezone: string;
+        }[];
+      };
+      /** schema-guest-email.sql (D-181): what each send came to, per outbox row */
+      mail_done: {
         Args: { p_results: Json };
         Returns: undefined;
       };

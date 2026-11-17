@@ -237,6 +237,9 @@ importers:
       '@rag/db':
         specifier: workspace:*
         version: link:../db
+      '@rag/mail':
+        specifier: workspace:*
+        version: link:../mail
       '@rag/push':
         specifier: workspace:*
         version: link:../push

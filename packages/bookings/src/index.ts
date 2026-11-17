@@ -34,6 +34,7 @@
 //   push-devices.ts  a member's own devices for push (notifications)
 //   notifications.ts the Notifications item: this member's feed and read marks
 //   notify.ts      the drain: the outbox → each device's push service (notifications)
+//   guest-mail.ts  the guest's emails: the mail outbox → the guest (D-181)
 
 export {
   MAX_AVAILABILITY_DAYS,
@@ -111,6 +112,8 @@ export type { ChangeInput, ChangeQuote, ChangeRow } from './changes.js';
 export { attentionCounts } from './attention.js';
 export type { AttentionCounts } from './attention.js';
 export { drainNotifications, pushMessage } from './notify.js';
+export { drainGuestMail, guestMailMessage } from './guest-mail.js';
+export type { MailClaimRow } from './guest-mail.js';
 export type { DrainResult, NotifyKind, PushMessage } from './notify.js';
 export { deviceCount, deviceOf, removeAllDevices, removeDevice, saveDevice } from './push-devices.js';
 export { markNotificationsRead, NOTIFICATION_PAGE_ITEMS, NOTIFICATION_POLL_ITEMS, notificationFeed, parseFeed } from './notifications.js';

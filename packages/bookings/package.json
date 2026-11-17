@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@rag/db": "workspace:*",
+    "@rag/mail": "workspace:*",
     "@rag/push": "workspace:*"
   },
   "devDependencies": {
