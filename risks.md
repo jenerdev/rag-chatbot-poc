@@ -525,6 +525,25 @@ with `Email address … is invalid`.
 **What fixes it:** custom SMTP (plan/auth-rls.md § 2.6), before any real staff
 are invited.
 
+**Status (2026-11-18): half done.** The user set Resend up as Supabase's
+custom SMTP (`smtp.resend.com`, port 465, user `resend`, an API key) with the
+sender `onboarding@resend.dev`. Resend's free plan is 3,000 emails a month,
+100 a day. That test sender delivers ONLY to the Resend account's own
+address (anyone else is a 403), so real staff still cannot be invited.
+Owed: a domain, verified in Resend (SPF, DKIM, MX, plus DMARC), the sender
+switched to it, the hourly limit raised in Auth → Rate Limits, and one
+delivered email observed. Observed the same day: a reset for `superuser_dev@yopmail.com` got Supabase's
+`500 Error sending recovery email`, and Resend's log showed the attempt refused
+with "Testing domain restriction". So the SMTP login works; the recipient is
+what is refused.
+
+Then, with no domain, the user switched Supabase's SMTP to Gmail
+(`smtp.gmail.com`, 465, a Gmail address, an App password; about 500 a day,
+from a gmail.com address). The same reset returned `200 {}` and the email
+ARRIVED at `superuser_dev@yopmail.com`. Staff email works now. Still owed:
+a domain verified in Resend, the sender switched back to it (Gmail is a
+stopgap: a gmail.com sender, spam risk), the Auth rate limit raised.
+
 ---
 
 ## R-22 · A policy that is too tight looks like a wrong answer, not an error · **Caught by the battery**

@@ -8,4 +8,4 @@
 
 - google analytics
 - record all questions that are not answered
-- set up custom SMTP in Supabase before inviting real staff (R-21): pick a provider (Resend, Postmark, SendGrid, SES…), verify a sending domain (SPF/DKIM), enter host/port/user/password + sender in Supabase Auth SMTP settings, raise the email rate limit. Supabase doesn't charge; the provider may (most have a free tier).
+- (2026-11-18: Resend set up as Supabase's SMTP with sender onboarding@resend.dev, which delivers ONLY to the Resend account's own address; still owed: buy a domain, verify it in Resend (SPF/DKIM/MX + DMARC), switch the sender to it, raise Auth → Rate Limits, test) set up custom SMTP in Supabase before inviting real staff (R-21): pick a provider (Resend, Postmark, SendGrid, SES…), verify a sending domain (SPF/DKIM), enter host/port/user/password + sender in Supabase Auth SMTP settings, raise the email rate limit. Supabase doesn't charge; the provider may (most have a free tier).

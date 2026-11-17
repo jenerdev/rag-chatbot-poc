@@ -10461,3 +10461,12 @@ steps since an earlier redesign. It learned to tick the consent box anyway.
 - **Observed:** the walk 15/15 in Chrome, touch emulated and with a mouse.
 - **Caught by measuring:** a 37 px select (rule order), a 32 px stepper, a too-faint footer colour, and a focus rule that would have skipped keyboard-only users.
 - **Not done:** E-11 (a feature); alteza's placeholder text (tenant data); not committed.
+
+## 2026-11-18 · Custom SMTP through Resend, test sender only (R-21)
+- **Asked:** how to set up SMTP for email, on a free tier; then proceed with Resend without a domain.
+- **What:** the user set Resend as Supabase Auth's custom SMTP (`smtp.resend.com`, 465, user `resend`, an API key) with the sender `onboarding@resend.dev`. No code changed.
+- **Why it matters:** Supabase's built-in sender capped staff email at a few an hour (R-21); custom SMTP is the fix the plan named (plan/auth-rls.md § 2.6).
+- **Checked:** Resend's free plan is 3,000 emails a month and 100 a day ($0); without a verified domain it delivers only to the account's own address (resend.com pricing and the 403 knowledge-base page).
+- **Observed:** a reset for `superuser_dev@yopmail.com` → Supabase `500 Error sending recovery email`; Resend's log showed it refused ("Testing domain restriction"), which proves Supabase reaches Resend with valid credentials.
+- **Then:** Gmail SMTP as the stopgap (`smtp.gmail.com`, 465, an App password). The same reset `200 {}`; the email arrived.
+- **Not done:** a domain to buy and verify, the sender to switch, the Auth rate limit to raise. R-21 stays open.
