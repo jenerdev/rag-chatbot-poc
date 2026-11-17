@@ -1672,6 +1672,7 @@ if (chunk && typeof chunk.tenant_id === 'number') {
       await manageBookingChecks();
       await conversationChecks();
       await notificationChecks();
+      await guestMailChecks();
     } finally {
       const { error } = await supabase.from('tenants').delete().eq('id', probe.id);
       if (error) console.log(`WARN  could not delete the verify-probe tenant: ${error.message}`);
@@ -3380,6 +3381,202 @@ async function conversationChecks() {
 // keys). Every event comes through a GUEST door on a chat token
 // (request_booking, submit_payment, request_change): a service-key write is
 // actor "system", which is not news (§ 2b.7). Each refusal has its twin.
+// ---------------------------------------------------------------------------
+// Guest email (plan/guest-email.md, D-181, schema-guest-email.sql): the
+// outbox the events fill, ONE row per stay per transaction, and the
+// notifier's claim that reads the address at send time. A throwaway
+// `mail-probe` tenant, its user and its proof, all removed at the end.
+async function guestMailChecks() {
+  const { data: probe, error: probeError } = await supabase
+    .from('tenants')
+    .insert({ slug: 'mail-probe', business_name: 'Mail Probe', assistant_name: 'Probe' })
+    .select('id')
+    .single();
+  if (probeError) {
+    check(false, 'mail: create the mail-probe tenant', probeError.message);
+    return;
+  }
+  const users = [];
+  const proofs = [];
+  try {
+    const method = { kind: 'gcash', label: 'GCash', account_name: 'Probe', account_number: '0917 000 0000' };
+    const app = await supabase.from('tenant_applications').insert({
+      tenant_id: probe.id,
+      application_key: 'bookings',
+      config: { timezone: 'Asia/Manila', booking_type: 'per_room', payments: { methods: [method], fee: { kind: 'full' }, reschedule_until_days_before: 3 } },
+    });
+    if (app.error) throw new Error(`application: ${app.error.message}`);
+    const { data: unit, error: unitError } = await supabase.from('units').insert({ tenant_id: probe.id, name: 'A', capacity: 2, sort_order: 1, active: true }).select('id').single();
+    if (unitError) throw new Error(`unit: ${unitError.message}`);
+    const { data: slot, error: slotError } = await supabase.from('slots').insert({ tenant_id: probe.id, name: 'Night', start_time: '14:00', duration: '22 hours', nightly: true }).select('id').single();
+    if (slotError) throw new Error(`slot: ${slotError.message}`);
+    const rates = await supabase.from('unit_rates').insert({ tenant_id: probe.id, unit_id: unit.id, slot_id: slot.id, weekday_price: 100000, weekend_price: 150000 });
+    if (rates.error) throw new Error(`rates: ${rates.error.message}`);
+    const { data: u, error: userError } = await supabase.auth.admin.createUser({ email: `mail-owner-${Date.now()}@example.com`, password: randomBytes(24).toString('base64url'), email_confirm: true });
+    if (userError) throw new Error(`user: ${userError.message}`);
+    users.push(u.user.id);
+    const m = await supabase.from('memberships').insert({ user_id: u.user.id, tenant_id: probe.id, role: 'owner' });
+    if (m.error) throw new Error(`membership: ${m.error.message}`);
+
+    const owner = asToken(staffToken(probe.id, u.user.id));
+    const chat = asToken(chatToken(probe.id));
+    const drain = asToken(mintTenantToken({ tenantId: probe.id, notifier: true }));
+    const outbox = async () => (await supabase.from('guest_mail_outbox').select('id, group_id, xact, kind, sent_at, claimed_at').eq('tenant_id', probe.id).order('id')).data ?? [];
+    const groupOf = async (reference) => (await supabase.from('stays').select('group_id').eq('tenant_id', probe.id).eq('reference', reference).single()).data?.group_id;
+    const claim = async (client = drain) => client.rpc('mail_claim', { p_tenant_id: probe.id });
+    const done = async (rows, result = 'ok') => drain.rpc('mail_done', { p_results: rows.map((r) => ({ outbox: r.outbox_id, result })) });
+    let phoneSeq = 0;
+    const request = async (day, email) => {
+      const { data, error } = await chat.rpc('request_booking_with_consent', {
+        p_consent_version: '1', p_tenant_id: probe.id, p_slot_id: slot.id, p_unit_ids: [unit.id], p_guests: [1], p_check_in: day, p_nights: 2,
+        p_name: 'Mail Guest', p_phone: `0918 ${String(++phoneSeq).padStart(3, '0')} 3333`, p_email: email, p_notes: null, p_promo_code: null,
+      });
+      if (error) throw new Error(`request_booking: ${error.message}`);
+      return data[0].reference;
+    };
+
+    // 244. No token reads the outbox; a chat token and a staff token are
+    //      refused by mail_claim() (42501). The positive twin is 245's claim.
+    {
+      const chatRead = await chat.from('guest_mail_outbox').select('id');
+      const staffRead = await owner.from('guest_mail_outbox').select('id');
+      const chatClaim = await claim(chat);
+      const staffClaim = await claim(owner);
+      check(
+        (chatRead.error || chatRead.data.length === 0) && (staffRead.error || staffRead.data.length === 0)
+          && chatClaim.error?.code === '42501' && staffClaim.error?.code === '42501',
+        'mail: no token reads guest_mail_outbox, and mail_claim() refuses a chat and a staff token (42501)',
+        `chat read ${chatRead.error?.code ?? chatRead.data?.length} · staff read ${staffRead.error?.code ?? staffRead.data?.length} · chat claim ${chatClaim.error?.code ?? 'ALLOWED'} · staff claim ${staffClaim.error?.code ?? 'ALLOWED'}`,
+      );
+    }
+
+    // 245. With the feature off (no row) a web request queues nothing; on,
+    //      one `received` row, and the notifier's claim carries the address.
+    let ref;
+    {
+      await request('2027-07-05', 'mail.off@example.com');
+      const off = await outbox();
+      const on = await supabase.from('tenant_features').insert({ tenant_id: probe.id, feature: 'guest_email', enabled: true });
+      ref = await request('2027-07-12', 'mail.guest@example.com');
+      const box = await outbox();
+      const rows = (await claim()).data ?? [];
+      check(
+        off.length === 0 && !on.error && box.length === 1 && box[0].kind === 'received'
+          && rows.length === 1 && rows[0].guest_email === 'mail.guest@example.com' && rows[0].reference === ref && rows[0].nights === 2 && rows[0].business_name === 'Mail Probe' && rows[0].amount_due > 0,
+        'mail: feature off, nothing queued; on, a web request is one `received` row, claimed with the email, reference, nights and amount due',
+        `off ${off.length} · on ${on.error?.message ?? 'ok'} · rows ${box.map((r) => r.kind).join(',')} · claimed ${JSON.stringify(rows[0] ?? null)}`,
+      );
+      await done(rows);
+    }
+
+    // 246. Staff confirm the stay: one `confirmed` row.
+    {
+      const group = await groupOf(ref);
+      const confirm = await owner.from('bookings').update({ status: 'confirmed', decision_note: 'Probe confirm' }).eq('tenant_id', probe.id).eq('group_id', group).eq('status', 'pending').select('id');
+      const rows = (await claim()).data ?? [];
+      check(
+        !confirm.error && confirm.data.length === 2 && rows.length === 1 && rows[0].kind === 'confirmed' && rows[0].guest_email === 'mail.guest@example.com',
+        'mail: staff confirming the stay (two nights, one statement) is one `confirmed` email',
+        `confirm ${confirm.error?.message ?? confirm.data?.length} · claimed ${rows.map((r) => r.kind).join(',')}`,
+      );
+      await done(rows);
+    }
+
+    // 247. Approving a reschedule writes several events in one transaction
+    //      (old rows cancelled, new ones confirmed, the change approved):
+    //      exactly ONE row for that stay, and it is `change_approved`.
+    {
+      const group = await groupOf(ref);
+      const before = (await outbox()).length;
+      const asked = await chat.rpc('request_change', { p_tenant_id: probe.id, p_reference: ref, p_contact: 'mail.guest@example.com', p_kind: 'reschedule', p_new_check_in: '2027-07-19', p_reason: 'Probe', p_dry_run: false });
+      const { data: req } = await supabase.from('change_requests').select('id').eq('tenant_id', probe.id).eq('group_id', group).eq('status', 'pending').single();
+      const ok = await owner.rpc('decide_change', { p_tenant_id: probe.id, p_id: req?.id, p_action: 'approve', p_note: null });
+      const added = (await outbox()).slice(before).filter((r) => r.group_id === group);
+      const rows = (await claim()).data ?? [];
+      check(
+        !asked.error && !ok.error && added.length === 1 && added[0].kind === 'change_approved' && rows.length === 1 && rows[0].kind === 'change_approved',
+        'mail: approving a reschedule (cancel, re-insert, approve in one transaction) is ONE email, `change_approved`',
+        `asked ${asked.error?.message ?? 'ok'} · approve ${ok.error?.message ?? 'ok'} · rows ${added.map((r) => r.kind).join(',')} · claimed ${rows.map((r) => r.kind).join(',')}`,
+      );
+      await done(rows);
+    }
+
+    // 248. A rejected payment: `payment_rejected`, its reason as the note.
+    {
+      const ref2 = await request('2027-08-02', 'mail.pay@example.com');
+      await done((await claim()).data ?? []);
+      const path = `${probe.id}/incoming/${randomUUID()}.png`;
+      proofs.push(path);
+      const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+      const upload = await chat.storage.from('payment-proofs').upload(path, PNG, { contentType: 'image/png', upsert: false });
+      const pay = await chat.rpc('submit_payment', {
+        p_tenant_id: probe.id, p_reference: ref2, p_contact: 'mail.pay@example.com', p_proof_path: path, p_method: 'GCash',
+        p_claimed_amount: 100000, p_paid_on: PAID_TODAY, p_payer_reference: null, p_idempotency_key: randomUUID(),
+      });
+      const { data: payment } = await supabase.from('payments').select('id').eq('tenant_id', probe.id).eq('status', 'submitted').single();
+      const reject = await owner.rpc('review_payment', { p_tenant_id: probe.id, p_payment_id: payment?.id, p_action: 'reject', p_amount: null, p_account_checked: false, p_note: 'Wrong amount', p_confirm: false });
+      const rows = (await claim()).data ?? [];
+      check(
+        !upload.error && !pay.error && !reject.error && rows.length === 1 && rows[0].kind === 'payment_rejected' && rows[0].note === 'Wrong amount' && rows[0].guest_email === 'mail.pay@example.com',
+        'mail: a submitted proof sends nothing; rejecting it is one `payment_rejected` email carrying the reason',
+        `upload ${upload.error?.message ?? 'ok'} · pay ${pay.error?.message ?? 'ok'} · reject ${reject.error?.message ?? 'ok'} · claimed ${JSON.stringify(rows.map((r) => [r.kind, r.note]))}`,
+      );
+      await done(rows);
+    }
+
+    // 249. Retention removed the guest's details: the claim returns nothing
+    //      for that row and marks it sent (it will never have an address).
+    {
+      const ref3 = await request('2027-08-16', 'mail.gone@example.com');
+      const group = await groupOf(ref3);
+      const scrub = await supabase.from('bookings').update({ guest_name: 'Removed', guest_phone: null, guest_email: null, notes: null, guest_removed_at: new Date().toISOString() }).eq('tenant_id', probe.id).eq('group_id', group);
+      const rows = (await claim()).data ?? [];
+      const row = (await outbox()).find((r) => r.group_id === group);
+      check(
+        !scrub.error && rows.length === 0 && row?.sent_at !== null && row?.sent_at !== undefined,
+        'mail: a stay with no email address left is claimed as sent, and nothing is returned to send',
+        `scrub ${scrub.error?.message ?? 'ok'} · returned ${rows.length} · sent_at ${row?.sent_at ?? 'null'}`,
+      );
+    }
+
+    // 250. mail_done: `retry` releases the row (claimed again), `ok` ends it.
+    {
+      await request('2027-08-30', 'mail.retry@example.com');
+      const first = (await claim()).data ?? [];
+      const r1 = await done(first, 'retry');
+      const second = (await claim()).data ?? [];
+      const r2 = await done(second, 'ok');
+      const third = (await claim()).data ?? [];
+      check(
+        first.length === 1 && !r1.error && second.length === 1 && second[0].outbox_id === first[0].outbox_id && !r2.error && third.length === 0,
+        'mail: `retry` releases the row to the next claim; `ok` ends it',
+        `first ${first.length} · retry ${r1.error?.message ?? 'ok'} · second ${second.length} · ok ${r2.error?.message ?? 'ok'} · third ${third.length}`,
+      );
+    }
+
+    // 251. guest_contact_email: a bad shape is refused (23514); set, it is the
+    //      claim's reply_to.
+    {
+      const bad = await supabase.from('tenants').update({ guest_contact_email: 'not an address' }).eq('id', probe.id);
+      const good = await supabase.from('tenants').update({ guest_contact_email: 'desk@mailprobe.example' }).eq('id', probe.id);
+      await request('2027-09-13', 'mail.reply@example.com');
+      const rows = (await claim()).data ?? [];
+      check(
+        bad.error?.code === '23514' && !good.error && rows.length === 1 && rows[0].reply_to === 'desk@mailprobe.example',
+        "mail: guest_contact_email refuses a bad shape (23514), and once set is the claim's reply_to",
+        `bad ${bad.error?.code ?? 'ACCEPTED'} · good ${good.error?.message ?? 'ok'} · reply_to ${rows[0]?.reply_to ?? 'none'}`,
+      );
+      await done(rows);
+    }
+  } catch (error) {
+    check(false, 'mail: setup', error.message);
+  } finally {
+    if (proofs.length) await supabase.storage.from('payment-proofs').remove(proofs);
+    await supabase.from('tenants').delete().eq('id', probe.id);
+    for (const id of users) await supabase.auth.admin.deleteUser(id);
+  }
+}
+
 async function notificationChecks() {
   const { data: probe, error: probeError } = await supabase
     .from('tenants')
