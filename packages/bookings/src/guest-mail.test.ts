@@ -88,31 +88,38 @@ describe('drainGuestMail', () => {
 
   it('sends each row on one connection, reports each result, and closes', async () => {
     mailConfig.mockReturnValue({ transport: 'smtp' });
-    rpc.mockResolvedValueOnce({ data: [row, { ...row, outbox_id: 8, guest_email: 'ben@example.org' }], error: null }).mockResolvedValueOnce({ error: null });
-    const send = vi.fn().mockResolvedValueOnce('retry').mockResolvedValueOnce('ok');
+    rpc.mockResolvedValueOnce({ data: [row, { ...row, outbox_id: 8, guest_email: 'ben@example.org' }, { ...row, outbox_id: 9 }], error: null }).mockResolvedValue({ error: null });
+    const send = vi.fn().mockResolvedValueOnce('retry').mockResolvedValueOnce('ok').mockResolvedValueOnce('skipped');
     const close = vi.fn();
     openMailer.mockResolvedValue({ send, close });
     const result = await drainGuestMail(tenant, ORIGIN);
     expect(openMailer).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(3);
     expect(close).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenLastCalledWith('mail_done', { p_results: [{ outbox: 7, result: 'retry' }, { outbox: 8, result: 'ok' }] });
-    expect(result).toEqual({ messages: 2, ok: 1, gone: 0, retry: 1 });
+    // Each result is recorded as soon as it is known: a run cut short never
+    // sends a recorded email twice.
+    expect(rpc.mock.calls.filter(([name]) => name === 'mail_done')).toEqual([
+      ['mail_done', { p_results: [{ outbox: 7, result: 'retry' }] }],
+      ['mail_done', { p_results: [{ outbox: 8, result: 'ok' }] }],
+      ['mail_done', { p_results: [{ outbox: 9, result: 'skipped' }] }],
+    ]);
+    expect(result).toEqual({ messages: 3, ok: 1, gone: 0, retry: 1, skipped: 1 });
   });
 
   it('opens no connection when there is nothing to send', async () => {
     mailConfig.mockReturnValue({ transport: 'smtp' });
     rpc.mockResolvedValueOnce({ data: [], error: null });
-    expect(await drainGuestMail(tenant, ORIGIN)).toEqual({ messages: 0, ok: 0, gone: 0, retry: 0 });
+    expect(await drainGuestMail(tenant, ORIGIN)).toEqual({ messages: 0, ok: 0, gone: 0, retry: 0, skipped: 0 });
     expect(openMailer).not.toHaveBeenCalled();
   });
 
   it('a message that cannot be built (a bad address) is gone, and the rest still go', async () => {
     mailConfig.mockReturnValue({ transport: 'smtp' });
-    rpc.mockResolvedValueOnce({ data: [{ ...row, guest_email: 'a@b\r\nBcc: x@y.z' }, { ...row, outbox_id: 8 }], error: null }).mockResolvedValueOnce({ error: null });
+    rpc.mockResolvedValueOnce({ data: [{ ...row, guest_email: 'a@b\r\nBcc: x@y.z' }, { ...row, outbox_id: 8 }], error: null }).mockResolvedValue({ error: null });
     const send = vi.fn().mockImplementationOnce(() => Promise.reject(new Error('To contains a line break'))).mockResolvedValueOnce('ok');
     openMailer.mockResolvedValue({ send, close: vi.fn() });
     await drainGuestMail(tenant, ORIGIN);
-    expect(rpc).toHaveBeenLastCalledWith('mail_done', { p_results: [{ outbox: 7, result: 'gone' }, { outbox: 8, result: 'ok' }] });
+    expect(rpc).toHaveBeenCalledWith('mail_done', { p_results: [{ outbox: 7, result: 'gone' }] });
+    expect(rpc).toHaveBeenLastCalledWith('mail_done', { p_results: [{ outbox: 8, result: 'ok' }] });
   });
 });

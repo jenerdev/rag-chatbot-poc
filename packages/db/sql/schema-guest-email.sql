@@ -14,7 +14,10 @@
 --   4. booking_events_guest_mail()   the trigger: which event is which email
 --   5. mail_claim() / mail_done()    the notifier token only (D-166's app_notifier)
 --
--- Idempotent; re-runnable alone (it replaces nothing an earlier file guards).
+-- Idempotent. It replaces the feature key list and tenant_feature_on() from
+-- schema-voice.sql; both older files guard those steps on this file's marker
+-- (to_regclass('public.guest_mail_outbox')), so re-running them leaves
+-- guest_email off (trap 20).
 
 begin;
 
@@ -72,6 +75,10 @@ create table if not exists public.guest_mail_outbox (
   constraint guest_mail_outbox_one_per_xact unique (tenant_id, group_id, xact)
 );
 create index if not exists guest_mail_outbox_unsent_idx on public.guest_mail_outbox (tenant_id, id) where sent_at is null;
+-- A retry waits (mail_done sets it: 5, 10, 20, 40… minutes), so a staff tab
+-- polling every 30 s cannot spend every attempt in minutes on a passing
+-- outage (the final review, I-2).
+alter table public.guest_mail_outbox add column if not exists next_attempt_at timestamptz;
 
 alter table public.guest_mail_outbox enable row level security;
 revoke all on public.guest_mail_outbox from anon, authenticated;
@@ -161,12 +168,21 @@ begin
     raise exception 'mail_claim: not this tenant''s token' using errcode = 'insufficient_privilege';
   end if;
 
+  -- Off means off: a super user who switches guest email off stops what is
+  -- already queued too, not only what comes next.
+  if not public.tenant_feature_on(p_tenant_id, 'guest_email') then
+    update public.guest_mail_outbox o set sent_at = now()
+    where o.tenant_id = p_tenant_id and o.sent_at is null;
+    return;
+  end if;
+
   update public.guest_mail_outbox o set sent_at = now()
   where o.tenant_id = p_tenant_id and o.sent_at is null and o.created_at < now() - interval '48 hours';
 
   with picked as (
     select o.id from public.guest_mail_outbox o
-    where o.tenant_id = p_tenant_id and o.sent_at is null and o.attempts < 5
+    where o.tenant_id = p_tenant_id and o.sent_at is null and o.attempts < 8
+      and (o.next_attempt_at is null or o.next_attempt_at <= now())
       and (o.claimed_at is null or o.claimed_at < now() - interval '5 minutes')
     order by o.id
     limit 20
@@ -224,8 +240,13 @@ comment on function public.mail_claim(bigint) is 'schema-guest-email.sql (D-181)
 revoke all on function public.mail_claim(bigint) from public, anon;
 grant execute on function public.mail_claim(bigint) to authenticated;
 
--- mail_done(p_results): [{ "outbox": id, "result": "ok" | "gone" | "retry" }].
--- ok and gone end the row; retry releases it to the next claim.
+-- mail_done(p_results): [{ "outbox": id, "result": "ok" | "gone" | "retry" | "skipped" }].
+--   ok, gone  the row is done
+--   retry     released, due again after 5 min × 2^(attempts − 1): 5, 10, 20,
+--             40 … minutes, so 8 attempts span about 10 hours (the 48-hour
+--             retirement still applies)
+--   skipped   never tried (the connection had failed before it): released
+--             at once and the attempt given back
 create or replace function public.mail_done(p_results jsonb)
 returns void
 language plpgsql
@@ -247,7 +268,9 @@ begin
 
   update public.guest_mail_outbox o
   set sent_at = case when r.result in ('ok', 'gone') then now() else o.sent_at end,
-      claimed_at = case when r.result in ('ok', 'gone') then o.claimed_at else null end
+      claimed_at = case when r.result in ('ok', 'gone') then o.claimed_at else null end,
+      next_attempt_at = case when r.result = 'retry' then now() + interval '5 minutes' * power(2, greatest(o.attempts - 1, 0)) else o.next_attempt_at end,
+      attempts = case when r.result = 'skipped' then greatest(o.attempts - 1, 0) else o.attempts end
   from (
     select (x->>'outbox')::bigint as outbox_id, x->>'result' as result
     from jsonb_array_elements(p_results) x

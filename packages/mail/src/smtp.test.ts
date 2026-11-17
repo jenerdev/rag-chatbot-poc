@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MailConfig } from './config.js';
 import { openMailer } from './send.js';
 
@@ -108,6 +108,38 @@ describe('openMailer over SMTP', () => {
     const mailer = await openMailer(config, { connect: s.connect, timeoutMs: 100 });
     expect(await mailer.send(message)).toBe('retry');
     await mailer.close();
+  });
+
+  it('calls a message whose header is refused gone, and keeps the session for the next one', async () => {
+    const s = await fakeServer(happy);
+    stop = s.close;
+    const mailer = await openMailer(config, { connect: s.connect });
+    expect(await mailer.send({ ...message, fromName: 'Villa\r\nBcc: everyone@x.y' })).toBe('gone');
+    expect(await mailer.send(message)).toBe('ok');
+    await mailer.close();
+    expect(s.seen.filter((l) => l.startsWith('RCPT TO')).length).toBe(1);
+  });
+
+  it('after a timeout, the rest of the run is skipped (never tried), not retry', async () => {
+    const s = await fakeServer((line) => (line === 'DATA' ? null : happy(line)));
+    stop = s.close;
+    const mailer = await openMailer(config, { connect: s.connect, timeoutMs: 100 });
+    expect(await mailer.send(message)).toBe('retry');
+    expect(await mailer.send(message)).toBe('skipped');
+    await mailer.close();
+  });
+
+  it('never logs the server text, which can echo the guest address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = await fakeServer((line) => (line.startsWith('RCPT') ? '550 5.1.1 <guest@example.org>: Recipient address rejected\r\n' : happy(line)));
+    stop = s.close;
+    const mailer = await openMailer(config, { connect: s.connect });
+    expect(await mailer.send(message)).toBe('gone');
+    await mailer.close();
+    const logged = warn.mock.calls.flat().join(' ');
+    warn.mockRestore();
+    expect(logged).toContain('550');
+    expect(logged).not.toContain('guest@example.org');
   });
 
   it('delivers to MAIL_REDIRECT_TO and names the real recipient in the subject', async () => {

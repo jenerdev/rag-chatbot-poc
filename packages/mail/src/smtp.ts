@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
-import { buildMime, type MailMessage } from './message.js';
+import { buildMime, MailHeaderError, type MailMessage } from './message.js';
 import type { MailResult } from './result.js';
 
 interface Reply {
@@ -80,10 +80,16 @@ class ReplyReader {
   }
 }
 
-/** The server answered, and the answer was no. The session itself is still usable. */
+/**
+ * The server answered, and the answer was no. The session itself is still
+ * usable. The message keeps the code and the enhanced status ("550 5.1.1")
+ * and never the server's text, which often echoes the guest's address
+ * (personal data stays out of the logs).
+ */
 class Refused extends Error {
   constructor(public reply: Reply, step: string) {
-    super(`${step} refused: ${reply.text}`);
+    const enhanced = /^\d{3}[ -](\d\.\d{1,3}\.\d{1,3})/.exec(reply.text)?.[1];
+    super(`${step} refused: ${reply.code}${enhanced ? ` ${enhanced}` : ''}`);
   }
 }
 
@@ -95,8 +101,10 @@ export interface SmtpSettings {
 
 export class SmtpSession {
   private reader: ReplyReader;
-  /** set when the connection or the login failed: every send is then `retry` */
+  /** set when the connection or the login failed: no later send is tried */
   private broken: Error | null = null;
+  /** one row has been charged an attempt for this failure; the rest are `skipped` */
+  private charged = false;
   /** an envelope was started: RSET before the next one */
   private dirty = false;
 
@@ -126,12 +134,30 @@ export class SmtpSession {
   }
 
   async send(m: MailMessage): Promise<MailResult> {
-    if (this.broken) return 'retry';
+    if (this.broken) {
+      // The first row after a failure pays one attempt (so a login that
+      // keeps failing still runs out, and backs off); the rest were never
+      // tried and pay nothing.
+      if (this.charged) return 'skipped';
+      this.charged = true;
+      return 'retry';
+    }
+    const from = this.settings.from;
+    let mime: string;
+    try {
+      mime = buildMime(m, from, new Date(), `<${randomUUID()}@${from.split('@')[1]}>`);
+    } catch (error) {
+      // A header that could inject another (a line break in a name) will
+      // never be sendable: gone, and the session is untouched.
+      if (error instanceof MailHeaderError) {
+        console.warn(`[mail] a message was refused before sending: ${error.message}`);
+        return 'gone';
+      }
+      throw error;
+    }
     try {
       if (this.dirty) await this.command('RSET', 'RSET', (c) => c === 250);
       this.dirty = true;
-      const from = this.settings.from;
-      const mime = buildMime(m, from, new Date(), `<${randomUUID()}@${from.split('@')[1]}>`);
       // A 5xx here is about us (the sender, the login), not the address: retry.
       await this.command(`MAIL FROM:<${from}>`, 'MAIL FROM', (c) => c === 250);
       const gone = await this.refusedForGood(() => this.command(`RCPT TO:<${m.to}>`, 'RCPT TO', (c) => c === 250 || c === 251));
@@ -146,7 +172,10 @@ export class SmtpSession {
     } catch (error) {
       // A refusal leaves the session usable; a timeout or a dropped
       // connection does not, and the rest of the run is `retry`.
-      if (!(error instanceof Refused)) this.broken = error as Error;
+      if (!(error instanceof Refused)) {
+        this.broken = error as Error;
+        this.charged = true;
+      }
       console.warn(`[mail] send failed, will retry: ${(error as Error).message}`);
       return 'retry';
     }

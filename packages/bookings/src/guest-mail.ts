@@ -92,16 +92,21 @@ export function guestMailMessage(origin: string, slug: string, row: MailClaimRow
   return { to: row.guest_email, fromName: row.business_name, replyTo: row.reply_to, subject: `${words.subject} · ${row.reference}`, text: lines.join('\n') };
 }
 
+/** What one drain run came to. `skipped` rows were never tried (the connection had failed) and were charged nothing. */
+export interface GuestMailDrainResult extends DrainResult {
+  skipped: number;
+}
+
 /** Drain this tenant's guest mail. null: mail is not configured here. Never throws for a send that failed; that is a `retry`. */
-export async function drainGuestMail(tenant: BookingTenant, origin: string): Promise<DrainResult | null> {
+export async function drainGuestMail(tenant: BookingTenant, origin: string): Promise<GuestMailDrainResult | null> {
   const config = mailConfig();
   if (!config) return null;
   const { data, error } = await tenant.db.rpc('mail_claim', { p_tenant_id: tenant.id });
   if (error) throw new Error(`Could not claim guest mail: ${error.message}`);
   const rows = (data ?? []) as MailClaimRow[];
-  if (rows.length === 0) return { messages: 0, ok: 0, gone: 0, retry: 0 };
+  if (rows.length === 0) return { messages: 0, ok: 0, gone: 0, retry: 0, skipped: 0 };
 
-  const results: { outbox: number; result: MailResult }[] = [];
+  const results: MailResult[] = [];
   const mailer = await openMailer(config);
   try {
     // One by one, on one connection: a few emails per run, and Gmail limits
@@ -115,16 +120,19 @@ export async function drainGuestMail(tenant: BookingTenant, origin: string): Pro
         console.warn(`[mail] ${tenant.slug}: ${row.reference} cannot be sent: ${(e as Error).message}`);
         result = 'gone';
       }
-      results.push({ outbox: row.outbox_id, result });
+      results.push(result);
+      // Recorded at once, not after the batch: a run cut short (a function
+      // timeout) leaves only the unsent rows claimed, so no guest gets the
+      // same email twice when the claim expires and they are taken again.
+      const done = await tenant.db.rpc('mail_done', { p_results: [{ outbox: row.outbox_id, result }] });
+      if (done.error) throw new Error(`Could not record the guest mail: ${done.error.message}`);
     }
   } finally {
     await mailer.close();
   }
 
-  const done = await tenant.db.rpc('mail_done', { p_results: results });
-  if (done.error) throw new Error(`Could not record the guest mail: ${done.error.message}`);
-  const count = (r: MailResult) => results.filter((x) => x.result === r).length;
-  const summary = { messages: results.length, ok: count('ok'), gone: count('gone'), retry: count('retry') };
-  console.log(`[mail] ${tenant.slug}: ${summary.messages} email(s): ${summary.ok} sent, ${summary.gone} gone, ${summary.retry} retry`);
+  const count = (r: MailResult) => results.filter((x) => x === r).length;
+  const summary = { messages: results.length, ok: count('ok'), gone: count('gone'), retry: count('retry'), skipped: count('skipped') };
+  console.log(`[mail] ${tenant.slug}: ${summary.messages} email(s): ${summary.ok} sent, ${summary.gone} gone, ${summary.retry} retry, ${summary.skipped} skipped`);
   return summary;
 }

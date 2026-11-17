@@ -16,14 +16,37 @@
 begin;
 
 -- 1. The ninth key.
+-- GUARDED (D-181, 2026-11-18): schema-guest-email.sql replaces the key list
+-- and tenant_feature_on() (guest_email is OFF with no row). Once that file
+-- has run (its marker: the guest_mail_outbox table), re-running THIS file
+-- must not put the older definitions back, which would switch guest email
+-- ON for every tenant with no row (CLAUDE.md trap 20).
+do $guard$
+begin
+  if to_regclass('public.guest_mail_outbox') is null then
+    execute $ddl$
 alter table public.tenant_features drop constraint if exists tenant_features_key;
 alter table public.tenant_features add  constraint tenant_features_key check (feature in (
   'dashboard', 'conversations', 'unanswered', 'suggested_questions',
   'booking_page', 'manage_booking', 'calendar', 'notifications',
   'voice'
 ));
+    $ddl$;
+  end if;
+end
+$guard$;
+
 
 -- 2. No row = on, except voice: no row = off.
+-- GUARDED (D-181, 2026-11-18): schema-guest-email.sql replaces the key list
+-- and tenant_feature_on() (guest_email is OFF with no row). Once that file
+-- has run (its marker: the guest_mail_outbox table), re-running THIS file
+-- must not put the older definitions back, which would switch guest email
+-- ON for every tenant with no row (CLAUDE.md trap 20).
+do $guard$
+begin
+  if to_regclass('public.guest_mail_outbox') is null then
+    execute $ddl$
 create or replace function public.tenant_feature_on(p_tenant_id bigint, p_feature text) returns boolean
 language sql stable
 set search_path = ''
@@ -34,5 +57,10 @@ as $$
 $$;
 revoke all on function public.tenant_feature_on(bigint, text) from public, anon;
 grant execute on function public.tenant_feature_on(bigint, text) to authenticated, service_role;
+    $ddl$;
+  end if;
+end
+$guard$;
+
 
 commit;

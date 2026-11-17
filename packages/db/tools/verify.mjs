@@ -3539,18 +3539,56 @@ async function guestMailChecks() {
       );
     }
 
-    // 250. mail_done: `retry` releases the row (claimed again), `ok` ends it.
+    // 250. mail_done: `retry` releases the row but not at once (a backoff:
+    //      next_attempt_at in the future, so a 30-second poll cannot spend
+    //      every attempt in minutes); once due it is claimed again; `ok` ends it.
     {
       await request('2027-08-30', 'mail.retry@example.com');
       const first = (await claim()).data ?? [];
       const r1 = await done(first, 'retry');
+      const early = (await claim()).data ?? [];
+      const { data: waiting } = await supabase.from('guest_mail_outbox').select('next_attempt_at, attempts').eq('id', first[0]?.outbox_id).single();
+      await supabase.from('guest_mail_outbox').update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq('id', first[0]?.outbox_id);
       const second = (await claim()).data ?? [];
       const r2 = await done(second, 'ok');
       const third = (await claim()).data ?? [];
       check(
-        first.length === 1 && !r1.error && second.length === 1 && second[0].outbox_id === first[0].outbox_id && !r2.error && third.length === 0,
-        'mail: `retry` releases the row to the next claim; `ok` ends it',
-        `first ${first.length} · retry ${r1.error?.message ?? 'ok'} · second ${second.length} · ok ${r2.error?.message ?? 'ok'} · third ${third.length}`,
+        first.length === 1 && !r1.error && early.length === 0 && new Date(waiting?.next_attempt_at).getTime() > Date.now() + 60_000
+          && second.length === 1 && second[0].outbox_id === first[0].outbox_id && !r2.error && third.length === 0,
+        'mail: `retry` waits (next_attempt_at minutes ahead, not claimable now), is claimed again once due, and `ok` ends it',
+        `first ${first.length} · retry ${r1.error?.message ?? 'ok'} · early ${early.length} · next ${waiting?.next_attempt_at} · second ${second.length} · ok ${r2.error?.message ?? 'ok'} · third ${third.length}`,
+      );
+    }
+
+    // 252. `skipped` (never tried: the connection had failed) gives the
+    //      attempt back and is claimable again at once.
+    {
+      await request('2027-09-27', 'mail.skip@example.com');
+      const first = (await claim()).data ?? [];
+      const { data: before } = await supabase.from('guest_mail_outbox').select('attempts').eq('id', first[0]?.outbox_id).single();
+      const r = await done(first, 'skipped');
+      const { data: after } = await supabase.from('guest_mail_outbox').select('attempts, claimed_at, sent_at').eq('id', first[0]?.outbox_id).single();
+      const again = (await claim()).data ?? [];
+      check(
+        first.length === 1 && !r.error && after?.attempts === before?.attempts - 1 && after?.sent_at === null && again.length === 1,
+        'mail: `skipped` returns the attempt and the row is claimable again at once',
+        `claimed ${first.length} · done ${r.error?.message ?? 'ok'} · attempts ${before?.attempts}→${after?.attempts} · again ${again.length}`,
+      );
+      await done(again);
+    }
+
+    // 253. Switching the feature off stops what is already queued: the next
+    //      claim returns nothing and retires the tenant's unsent rows.
+    {
+      await request('2027-10-11', 'mail.offagain@example.com');
+      const off = await supabase.from('tenant_features').update({ enabled: false }).eq('tenant_id', probe.id).eq('feature', 'guest_email');
+      const rows = (await claim()).data ?? [];
+      const unsent = (await outbox()).filter((r) => r.sent_at === null);
+      await supabase.from('tenant_features').update({ enabled: true }).eq('tenant_id', probe.id).eq('feature', 'guest_email');
+      check(
+        !off.error && rows.length === 0 && unsent.length === 0,
+        'mail: with the feature switched off, the claim sends nothing and retires what was queued',
+        `off ${off.error?.message ?? 'ok'} · claimed ${rows.length} · unsent left ${unsent.length}`,
       );
     }
 

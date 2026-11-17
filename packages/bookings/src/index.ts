@@ -113,7 +113,7 @@ export { attentionCounts } from './attention.js';
 export type { AttentionCounts } from './attention.js';
 export { drainNotifications, pushMessage } from './notify.js';
 export { drainGuestMail, guestMailMessage } from './guest-mail.js';
-export type { MailClaimRow } from './guest-mail.js';
+export type { GuestMailDrainResult, MailClaimRow } from './guest-mail.js';
 export type { DrainResult, NotifyKind, PushMessage } from './notify.js';
 export { deviceCount, deviceOf, removeAllDevices, removeDevice, saveDevice } from './push-devices.js';
 export { markNotificationsRead, NOTIFICATION_PAGE_ITEMS, NOTIFICATION_POLL_ITEMS, notificationFeed, parseFeed } from './notifications.js';
