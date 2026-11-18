@@ -56,6 +56,8 @@
 
 ## ▶ Next up (do this next)
 
+**Guest email (2026-11-18, D-181, on `feat/guest-email`, not merged):** [`plan/guest-email.md`](./plan/guest-email.md), [`plan/guest-email-plan.md`](./plan/guest-email-plan.md). Built, reviewed (one fresh whole-branch review: 4 important + 2 re-graded fixed, 5 minors deferred to R-66), walked: four real emails through Gmail. **Owed:** the user's read of the four emails' wording and the spam folder; then merge. **To switch on for a tenant:** set the mail settings on the deploy (Vercel env: `MAIL_TRANSPORT`, `SMTP_*`, `MAIL_FROM`, `APP_URL`; NOT `MAIL_REDIRECT_TO`), the tenant's Guest contact email, then its Guest emails feature. Later: a domain → Resend (R-66); the OTP (R-45).
+
 > **⚠ OWED, DO NOT FORGET (the user asked, 2026-11-14): the FULL `pnpm eval`.**
 > The battery has not run since northwind and harbor were hard-deleted
 > (2026-10-20). Audit **S-9** (documents marked as data in the prompt; strip
@@ -1922,6 +1924,13 @@ touch no pipeline behaviour. Blocking from Phase 4 on. Commands in
 ---
 
 ## 🗒️ Session log
+
+### 2026-11-18 — Guest email (D-181; audit B-10, manage-booking Phase 7 without the OTP)
+- **Did:** `@rag/mail` (SMTP by hand over TLS 465, Resend by fetch, `mailConfig()`); `schema-guest-email.sql`, the 54th file, applied (`tenants.guest_contact_email`, the `guest_email` feature off with no row, `guest_mail_outbox`, the trigger with one row per stay per transaction, `mail_claim`/`mail_done` notifier-only, backoff, `skipped`, off retires the queue); `guestMailMessage()` / `drainGuestMail()` in `@rag/bookings`; `mailAfter()` on book/request, the staff stay, the decisions, the payment review, the change decision and the attention poll; the platform form's Guest contact email; the Guest emails switch; one privacy line; schema-features and schema-voice guarded (trap 20); `plan/guest-email-walk.mjs`.
+- **Observed:** verify 264 PASS (the 10 mail checks among them) and 2 FAIL, both pre-existing (roles 27: the probe bookings are dated before today, so none is live; failed before the file was applied too); `@rag/mail` 23, `@rag/bookings` 155, web 306, pipeline 376, typecheck 15/15; rooms ALL PASS; `pnpm build` green; the bundle grep 0 and the SMTP password value in 0 of 143 static files; the walk 5/5, four emails accepted by Gmail (`250` after DATA). A rolled-back re-run of the OLD schema-voice.sql turned guest_email ON with no row; the guarded files keep it off.
+- **Review:** I-1 a refused header broke the session (now `gone`, session kept), I-2 retries spent in ~2.5 min (now 5 min × 2^n, 8 attempts, `skipped` free), I-3 older files restore the default (guarded), I-4 results after the batch (now per send); M-2 the address in logs and M-4 off did not stop the queue, re-graded and fixed. Minors in R-66.
+- **Not run:** both isolation suites and `pnpm eval` (northwind and harbor deleted); the chatbot is untouched (no prompt or tool text).
+- **Next:** the user reads the four emails; merge.
 
 ### 2026-11-18 — Custom SMTP through Resend, test sender only (R-21)
 - **Did:** the user created a Resend account (free: 3,000 emails a month, 100 a day) and set it as Supabase Auth's custom SMTP: `smtp.resend.com`, 465, user `resend`, an API key, sender `onboarding@resend.dev`. Dashboard only; no code changed.

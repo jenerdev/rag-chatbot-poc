@@ -478,6 +478,25 @@
 > - **The agent files must stay LF** (`.gitattributes`): with CRLF,
 >   Claude Code drops seven of the ten.
 >
+> **Guests get emails** since 2026-11-18 (D-181,
+> [`plan/guest-email.md`](./plan/guest-email.md); manage-booking Phase 7
+> without the OTP). A request received, confirmed, cancelled, expired, a
+> payment verified or rejected, a change decided: `booking_events` fills
+> `guest_mail_outbox` (`sql/schema-guest-email.sql`, the 54th file), ONE row
+> per stay per transaction (`guest_mail_rank()`), no address in it;
+> `mail_claim()` / `mail_done()` (notifier token only) read the address at
+> send time. `@rag/mail` speaks SMTP by hand over TLS 465 (Gmail today) or
+> Resend by `fetch`; `mailConfig()` is the ONE reader of `MAIL_TRANSPORT`,
+> `SMTP_*`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_REDIRECT_TO` (unset = off).
+> `mailAfter()` drains in `after()` on every deciding route and the
+> attention poll. The feature `guest_email` is OFF with no row; replies go
+> to `tenants.guest_contact_email`. Retries back off (5 min × 2^n, 8
+> attempts); `skipped` rows cost nothing. schema-features and schema-voice
+> guard their feature definitions on the 54th file's marker (trap 20).
+> `plan/guest-email-walk.mjs` (5 checks, four real emails; needs
+> `MAIL_REDIRECT_TO`). Staff email (invites, resets) is Supabase's own SMTP
+> setting, Gmail today (R-21). The chatbot is untouched.
+>
 > **Tenants `northwind` and `harbor` were hard-deleted** on 2026-10-20, by
 > the user's choice (`tenant:remove --yes`). Only `villa` and `alteza`
 > remain. `pnpm eval`, both isolation suites and every harbor walk need
@@ -641,6 +660,7 @@ packages/
     src/members.ts         list (with emails), add an existing account, change a role, remove — shared by owners and the platform
     src/dashboard.ts       the dashboard's typed shapes over tenant_dashboard() and platform_dashboard(), the parser, the days clamp (D-098)
     tools/isolation.mjs    24 cross-tenant checks through the pipeline (21 and 22, RLS only: a platform token reads nothing, and gets 403 from a tenant's dashboard; 23: each tenant's dashboard counts equal its own truth; 24: a chat is listed and read by its own tenant's staff only)
+  mail/                @rag/mail — email by hand (D-181): message.ts RFC 5322 (header injection refused), smtp.ts SMTP over TLS 465, resend.ts one fetch, send.ts openMailer(), config.ts mailConfig() the ONE reader of the mail settings; server-only, zero other dependencies
   push/                @rag/push — Web Push by hand (D-116): encrypt.ts RFC 8291 (Appendix A's vector, byte for byte), vapid.ts RFC 8292, endpoint.ts the push-service allowlist (no SSRF), send.ts → ok | gone | retry; vapidKeys() the ONE reader of VAPID_PRIVATE_JWK; server-only, zero other dependencies
     tools/vapid.mjs        a new key pair for .env
   tsconfig/            shared base config
@@ -664,7 +684,7 @@ scripts/check-service-imports.mjs  run by `pnpm typecheck`: fails on @rag/db/ser
 ```sh
 pnpm dev                        # http://localhost:3000
 pnpm build · typecheck · test   # typecheck runs the service-import check first
-pnpm --filter @rag/db verify    # 243 checks, no API key needed; sweeps its own system audit rows at the end
+pnpm --filter @rag/db verify    # 253 checks (244–253 guest email, D-181), no API key needed; sweeps its own system audit rows at the end
 (cd packages/db && node --conditions=react-server --env-file=../../.env ../../plan/sources-access-walk.mjs)   # 4 checks of who gets a reply's sources (D-140): guest, staff, admin, owner, and the per-tenant rows; nothing spent; needs pnpm dev
 (cd packages/db && node --conditions=react-server --env-file=../../.env ../../plan/page-pending-walk.mjs)   # 5 checks of the staff frame mid-navigation (D-149): the bones on the click, the page after, a page's 404 still 404; a throwaway villa staff member, swept with its audit rows; needs pnpm dev
 (cd packages/db && node --conditions=react-server --env-file=../../.env ../../plan/free-guests-walk.mjs)   # 7 checks of free guests (D-147): the platform shape, both doors, S-15, the list, Manage booking, the tool's note; villa's config set and restored; needs pnpm dev
@@ -781,7 +801,7 @@ pnpm office:test                # 43 tests of the office and its app, on a fake 
      off env.ts's REQUIRED list, and `next build` passes without it.
    - `@rag/db` imports `server-only`, so a Client Component importing it is a
      build error.
-   - Before shipping, `grep -ri "service_role\|SUPABASE_SECRET\|TENANT_SIGNING_JWK\|guest_phone\|VAPID_PRIVATE"
+   - Before shipping, `grep -ri "service_role\|SUPABASE_SECRET\|TENANT_SIGNING_JWK\|guest_phone\|VAPID_PRIVATE\|SMTP_PASSWORD\|RESEND_API_KEY"
      apps/web/.next/static/` must return nothing (D-116 added the last).
    - `VAPID_PRIVATE_JWK` is read in ONE function, `vapidKeys()` in
      `@rag/push`, which is `server-only`; the public key reaches the browser

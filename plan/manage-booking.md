@@ -449,6 +449,9 @@ and moves `required_amount` by the difference; a cutoff refuses in
 words.
 
 ### Phase 7 — Email (gated)
+
+> **Done 2026-11-18 without the OTP** (D-181, plan/guest-email.md): the outbox, the sender (Gmail SMTP by hand; Resend by configuration). The OTP before a change request is still owed.
+
 Only after deployment and a sender domain (§ 2.9, § 9 q6): outbox,
 sender, OTP for change requests. Until then, skipped and recorded so.
 

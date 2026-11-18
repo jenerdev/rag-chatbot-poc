@@ -10470,3 +10470,13 @@ steps since an earlier redesign. It learned to tick the consent box anyway.
 - **Observed:** a reset for `superuser_dev@yopmail.com` → Supabase `500 Error sending recovery email`; Resend's log showed it refused ("Testing domain restriction"), which proves Supabase reaches Resend with valid credentials.
 - **Then:** Gmail SMTP as the stopgap (`smtp.gmail.com`, 465, an App password). The same reset `200 {}`; the email arrived.
 - **Not done:** a domain to buy and verify, the sender to switch, the Auth rate limit to raise. R-21 stays open.
+
+## 2026-11-18 · Guests get emails (D-181; audit B-10)
+- **Asked:** "when customer successfull booking, they will received an email?", then "can you build that", over Gmail SMTP by hand (no domain yet; Resend later by configuration).
+- **What:** `@rag/mail`, the 54th SQL file (outbox, trigger, notifier-only claim, the feature, the reply address), the drain and its one wording, `mailAfter()` on every deciding route, the platform field, the privacy line, the walk.
+- **Why it matters:** a guest who booked heard nothing until they went back to Manage booking; now every decision reaches them, and a failed send never undoes or delays one (the outbox, D-116's shape).
+- **Observed:** verify's 10 mail checks; four real emails through Gmail in the walk; the bundle holds no mail secret (names and the value).
+- **Caught by the review:** one bad name could stall a whole batch for good within minutes; retries were spent in 2.5 minutes; re-running an older schema file would have switched guest email ON for every tenant; a cut-short run could email a guest twice; the guest's address could reach the logs; switching off did not stop the queue. Each fixed with a test seen failing first.
+- **Trap hit:** two shell heredocs dropped backslashes from a regex (an "unterminated regular expression"); files with regexes are written with the editor now.
+- **Not done:** the OTP; HTML email; a timely expiry email (needs the daily sweep, R-59); not merged; the user's read of the wording.
+

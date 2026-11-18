@@ -5979,3 +5979,21 @@ status.md).
 **Measured:** the guest UX walk's 14a–14d.
 
 ---
+
+---
+
+## D-181 · Guests get emails, over hand-written SMTP (Gmail today, Resend later) · **Added 2026-11-18**
+
+**Asked:** "how about when customer successfull booking. they will received an email?" then "can you build that", Gmail SMTP by hand chosen over a library and over waiting for a domain (plan/guest-email.md, approved 2026-11-18). Manage-booking Phase 7 without the OTP.
+
+**Decided:**
+- **What is an email:** a stay born pending (any door), confirmed, cancelled (a decline too), expired, a payment verified or rejected, a change request approved or rejected. ONE email per stay per transaction; the highest rank wins (`guest_mail_rank()`: a change decision > the stay's status > a payment > the request), so a moved stay says "approved", never "cancelled".
+- **The event log is the one source** (D-116 Rule 1): `booking_events_guest_mail` fills `guest_mail_outbox` (no address, no name); `mail_claim()` reads the address when it sends, so retention (D-131) also stops mail. Notifier token only (D-166).
+- **`@rag/mail`, zero dependencies:** SMTP over implicit TLS (465), AUTH PLAIN, RFC 2047 headers, a base64 body; a CR/LF in any header value is refused, never cleaned. Resend is one `fetch`. `mailConfig()` is the ONE reader of `MAIL_TRANSPORT`, `SMTP_*`, `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_REDIRECT_TO`; unset = mail off.
+- **Off by default:** the feature `guest_email` is off with no row, like voice; switched off, the claim retires what was queued.
+- **Replies go to the business:** `tenants.guest_contact_email` (the user's choice), set on the platform form; none = "Please do not reply".
+- **Retries back off** (final review I-2): 5 min × 2^(attempts − 1), 8 attempts; a row never tried because the connection had failed is `skipped` and charged nothing. Each send is recorded at once (I-4).
+- **The privacy text** names the email provider only where the tenant sends guest emails (like voice).
+- **Not done:** the OTP before cancel / reschedule (R-45 stands); HTML email; a scheduled sweep, so an expiry email waits for a staff list to run the sweep (R-59).
+
+**Measured:** verify 244–253 (10 checks); `@rag/mail` 23 tests; `@rag/bookings` 155; web 306; `plan/guest-email-walk.mjs` 5/5 with four real emails through Gmail; the bundle holds neither the variable names nor the password value (143 files).
