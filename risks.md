@@ -1177,6 +1177,8 @@ risk).
 
 **The risk:** with no domain, guest emails go through the user's Gmail account (SMTP, an App password). Guests see a gmail.com sender, which looks less trustworthy, can land in spam, and is capped at about 500 a day for the whole platform. The App password can send as that account: it is a secret like the token signer (read only in `mailConfig()`, never in the bundle, checked 2026-11-18).
 
+**Measured 2026-11-18:** of the walk's four emails, 2 landed in the recipient's spam folder.
+
 **Also deferred from the final review (minor):** a 5xx after DATA (Gmail's daily limit, 5.4.5) is treated as permanent; a non-ASCII local part passes the mail layer's address check (the doors' zod check refuses it first); a stay with no `stays` row is claimed until its attempts run out; the privacy line says "currently Google" even under Resend; an unsolicited reply (Gmail's idle 421) is read as the next answer.
 
 **What fixes it:** a domain verified in Resend (SPF, DKIM, DMARC), then `MAIL_TRANSPORT=resend`, `RESEND_API_KEY`, `MAIL_FROM=no-reply@<domain>`, and the privacy line's provider updated.
